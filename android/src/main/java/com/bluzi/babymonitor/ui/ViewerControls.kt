@@ -331,7 +331,7 @@ fun ConfirmStopDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Stop monitoring?") },
-        text = { Text("Audio and alarms stop until you start monitoring again.") },
+        text = { Text("Audio and alarms stop and the app closes. Open it again to start monitoring.") },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Stop") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

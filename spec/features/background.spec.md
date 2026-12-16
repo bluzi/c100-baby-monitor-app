@@ -34,7 +34,13 @@ answer as one — `[desktop]` — because a desktop is a desktop; two phones ans
   never both stop and nothing, never a dead end. A single stray tap can never stop monitoring:
   stopping asks to be confirmed `[device]`. The stopped feed says monitoring is stopped and starting
   again is one tap away. (Stopping from *outside* the app is the ongoing status surface's own Stop —
-  BG-3.)
+  BG-3. On Android a confirmed stop also closes the app — BG-19.)
+- **BG-19** `[android]` `[device]` On Android, a stop the parent chose — the live feed's (once
+  confirmed, BG-11) or the notification's (BG-3) — ends the app as well as the watch: the monitor
+  stops, the notification clears, the app's screen closes (a floating picture-in-picture window
+  included), the app leaves the recent apps and quits entirely, and nothing restarts it on its own.
+  Opening the app again starts monitoring (BG-5). Signing out is not a stop of this kind: it leads to
+  sign-in.
 - **BG-14** `[desktop]` **A desktop has no stop control, because there the app *is* the monitor.** It
   starts watching when it opens and watches until it is quit (Quit on a Mac, Exit on a PC). There is
   therefore no such thing as Baby Monitor running and not monitoring — which is the quietest failure

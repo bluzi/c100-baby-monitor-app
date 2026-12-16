@@ -448,7 +448,7 @@ fun ViewerScreen(
         ConfirmStopDialog(
             onConfirm = {
                 showStop = false
-                MonitorService.stop(context)
+                MonitorService.stop(context, exit = true) // BG-19: stopping closes the app
             },
             onDismiss = { showStop = false },
         )

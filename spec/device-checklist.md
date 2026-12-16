@@ -20,11 +20,13 @@ platform can do less than another.
    let the screen sleep for 5+ minutes. Audio never stops. Make a sharp noise at the camera with
    the alarm enabled and the feed muted — the phone alarms.
 3. **(Android) Notification (BG-2, BG-3):** while monitoring, check the persistent notification names the
-   camera; tap it → live feed opens; use its Stop action → audio and connection stop and the
-   notification clears.
+   camera; tap it → live feed opens; use its Stop action → audio and connection stop, the
+   notification clears, and the app closes and is gone from recents (BG-19) — with the app open,
+   and again with it in the background. Wait a few minutes: nothing comes back on its own.
 3b. **In-app stop (BG-11):** while live, tap the live feed's stop control — a confirmation
     appears; cancel and nothing changes. Confirm — audio stops, the persistent notification
-    clears, the status reads stopped, and the resume control starts monitoring again.
+    clears, and the app closes and is gone from recents (BG-19). Open it again — monitoring starts.
+    Repeat from the floating picture-in-picture window's app: the float closes too.
 4. **Overnight reconnect (BG-6):** toggle the router's Wi-Fi (or the phone's) off/on while the
    screen is locked. Within a minute of Wi-Fi returning, audio resumes by itself.
 5. **Video resilience (LIVE-7):** cover/uncover works trivially; stronger check — switch cameras

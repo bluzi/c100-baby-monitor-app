@@ -1,5 +1,6 @@
 package com.bluzi.babymonitor.monitor
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,8 +11,11 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import com.bluzi.babymonitor.data.Settings
 import com.bluzi.babymonitor.data.Stores
 import com.bluzi.babymonitor.log.Log
@@ -39,6 +43,7 @@ class MonitorService : Service() {
         const val EXTRA_VOLUME = "volume"
         const val EXTRA_VIBRATE = "vibrate"
         const val EXTRA_KIND = "kind"
+        const val EXTRA_EXIT = "exit" // BG-19: a Stop the parent chose also closes the app
         const val CHANNEL_ID = "monitoring"
         const val NOTIFICATION_ID = 1
 
@@ -48,8 +53,14 @@ class MonitorService : Service() {
             context.startForegroundService(intent)
         }
 
-        fun stop(context: Context) {
-            context.startService(Intent(context, MonitorService::class.java).setAction(ACTION_STOP))
+        /** [exit]: the parent's own Stop (BG-19) closes the app too. Signing out does not — it
+         *  leads back to sign-in, so it stops monitoring and leaves the app open. */
+        fun stop(context: Context, exit: Boolean = false) {
+            context.startService(
+                Intent(context, MonitorService::class.java)
+                    .setAction(ACTION_STOP)
+                    .putExtra(EXTRA_EXIT, exit),
+            )
         }
 
         /** ALRM-11: hear an alarm sound from settings, before you are relying on it at 3am.
@@ -79,6 +90,8 @@ class MonitorService : Service() {
     private var engine: MonitorEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    /** BG-19: the parent's own Stop — once the service is down, the app's process ends too. */
+    private var exitAfterStop = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -110,6 +123,10 @@ class MonitorService : Service() {
                 // onDestroy must leave it set, or a reboot would be reported to no one.
                 Stores.app(this).setMonitoring(false)
                 stopMonitoring()
+                if (intent?.getBooleanExtra(EXTRA_EXIT, false) == true) {
+                    exitAfterStop = true
+                    closeApp()
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -190,7 +207,7 @@ class MonitorService : Service() {
         val stop = PendingIntent.getService(
             this,
             1,
-            Intent(this, MonitorService::class.java).setAction(ACTION_STOP),
+            Intent(this, MonitorService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_EXIT, true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val camera = MonitorHub.cameraName.value.ifEmpty {
@@ -234,11 +251,31 @@ class MonitorService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
+    /**
+     * BG-19: a Stop the parent chose ends the app, not just the watch — its screen closes (a floating
+     * picture-in-picture window included) and it leaves the recent apps, so nothing on the phone still
+     * looks like a monitor. Works from the notification too, without bringing the app forward first.
+     * The process itself ends in [onDestroy], once the service is properly stopped — and because this
+     * stop returned START_NOT_STICKY, the OS does not bring the service back. Opening the app again
+     * starts monitoring afresh (BG-5).
+     */
+    private fun closeApp() {
+        runCatching {
+            getSystemService(ActivityManager::class.java)?.appTasks?.forEach { it.finishAndRemoveTask() }
+        }.onFailure { Log.w("service", "could not close the app after stop: ${it.message}") }
+        Log.i("service", "stopped by the user — app closed")
+    }
+
     override fun onDestroy() {
         // May be system-initiated (shutdown, the OS stopping the service) — release everything,
         // but leave the BG-10 reboot marker alone: the user did not stop monitoring.
         stopMonitoring()
         scope.cancel()
         super.onDestroy()
+        if (exitAfterStop) {
+            // BG-19: quit entirely. Deferred a moment so the service's stop is recorded first —
+            // a process that dies with the service still marked started is one the OS may revive.
+            Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 500)
+        }
     }
 }

@@ -52,6 +52,12 @@ jobs:
 
       - uses: microsoft/setup-msbuild@v2
 
+      # The app refuses to publish without its H.265 decoder (DESK-22), so it is built here as the
+      # release job does. This proves the app packages, not the picture — see release.yml on compilers.
+      - name: Build the H.265 decoder
+        shell: pwsh
+        run: .\windows\hevc\build-libde265.ps1 -Platform x64
+
       # MSBuild from Visual Studio, not `dotnet publish` — the Windows App SDK's PRI-generation MSBuild
       # task ships with VS's MSBuild, not the .NET SDK's, so `dotnet` cannot find it (MSB4062). Same
       # command the release job runs, so the publish path is proven here too.

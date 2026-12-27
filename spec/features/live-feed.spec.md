@@ -12,6 +12,23 @@ state. Monitoring starts when the live feed opens and keeps running until explic
   (A desktop's mini shape is too small to spend a word of its status line on this, so there the
   **always-visible, latched mute control** is what says it — DESK-8. The rule it must satisfy is
   the same one: never a changed glyph alone.)
+- **LIVE-20** `[android]` **How loud the monitor is, is always known, and hard to miss when it is too
+  quiet.** The feed plays at the phone's **alarm** volume, like the alarms: the media volume and silent
+  mode do not touch it, so a phone kept quiet for everything else can still be a loud monitor.
+
+  The live feed shows that volume, as a percentage, kept current as it changes. Below **half** it is a
+  warning; below a **quarter** — zero included — it is an error, and so is Do Not Disturb set to block
+  alarms, which silences the monitor whatever its volume, and is named as the reason. A warning and an
+  error each have their own colour, icon and words, never colour alone and never those of the app's own
+  mute (LIVE-2), which works the same at any volume. **They stay on screen when the controls are
+  hidden** (LIVE-11); only a good volume hides with them.
+
+  It can be fixed from there: while the live feed is on screen the phone's volume keys change the
+  monitor's volume, and tapping the volume opens the phone's volume slider — or its Do Not Disturb
+  settings, when those are the cause. The app never turns the feed up or down by itself, except that a
+  ringing alarm raises a volume that is too low for as long as it rings (ALRM-10).
+  (An iPhone's feed follows the iPhone's volume — IOS-6; a desktop's follows the machine's output —
+  DESK-23.)
 - **LIVE-3** `[device]` Mute silences playback only — level monitoring and the noise alarm keep
   working exactly as when unmuted.
 - **LIVE-4** The connection state is always visible on the live feed: connecting, live,

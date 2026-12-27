@@ -59,7 +59,10 @@ class OpusAudioPlayer(
         )
         val t = AudioTrack(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
+                // LIVE-20: the alarm stream, not media, so a phone turned down or silenced for
+                // everything else is still a loud monitor. The live feed shows this stream's volume
+                // (MonitorVolume); change one and the other must follow, or it reports the wrong one.
+                .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
             AudioFormat.Builder()

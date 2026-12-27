@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -45,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.CircleShape
 import com.bluzi.babymonitor.data.Settings
 import com.bluzi.babymonitor.monitor.LevelMeter
+import com.bluzi.babymonitor.monitor.MonitorVolume
+import com.bluzi.babymonitor.monitor.VolumeLevel
 import com.bluzi.babymonitor.monitor.displayLevelDb
 import com.bluzi.babymonitor.monitor.statusLine
 import com.bluzi.babymonitor.xiaomi.NightVisionMode
@@ -119,6 +122,36 @@ fun viewerActions(
     // a live feed on an OS that will float it.
     onPip?.let { ViewerAction(Icons.Filled.PictureInPictureAlt, "Picture-in-picture", onClick = it) },
 )
+
+/**
+ * LIVE-20: how loud the monitor is. Plain text when it is loud enough; a filled, coloured pill with
+ * its own icon and words when it is not, so a phone left turned down is seen at a glance.
+ */
+@Composable
+fun VolumeIndicator(volume: MonitorVolume, muted: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val (icon, fill, content) = when (volume.level) {
+        VolumeLevel.OK ->
+            Triple(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, Color.Transparent, Color.White)
+        VolumeLevel.WARNING -> Triple(Icons.Filled.WarningAmber, colors.secondary, colors.background)
+        VolumeLevel.ERROR -> Triple(Icons.Filled.Error, colors.error, colors.onError)
+    }
+    Row(
+        modifier
+            .background(fill, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = content)
+        Text(
+            volume.text(muted),
+            color = content,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
 
 /** LIVE-9: the less-used actions behind a top-right menu instead of always-visible buttons. */
 @Composable

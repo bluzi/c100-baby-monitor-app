@@ -97,6 +97,18 @@ platform can do less than another.
     had it after acknowledging. Repeat, but force-stop the app while it rings: on next launch the
     volume is still put back. Repeat once more and, while it rings, change the alarm volume
     yourself — after acknowledging, *your* setting is the one that survives.
+13a. **(Android) The monitor's volume is on the feed (LIVE-20):** turn media volume to zero and set the
+    phone to silent, with the alarm volume high — the feed is still heard, and its volume shows at the
+    top. With the feed open, press volume-down: the *alarm* volume goes down, and the number follows.
+    Below half it turns to a warning, below a quarter to an error, each with its own colour, icon and
+    words. Tap the video to hide the controls: the warning or error stays; at a good volume nothing
+    does. Tap it — the phone's volume slider opens. **Mute** from the app — silence, at any volume,
+    and it reads "Muted", nothing like the low-volume warning; unmute — the sound is back as loud as
+    it was. Leave the app: the keys change media volume again.
+    Then turn on Do Not Disturb with alarms *not* allowed: the feed goes silent and says Do Not
+    Disturb is why; tapping it opens those settings. Turn it off — the volume shows again. Last,
+    connect headphones, then a Bluetooth speaker in another room: the monitor is still heard from the
+    phone itself.
 13b. **Camera moved (WATCH-8, LIVE-5):** while monitoring, reboot the router so the camera comes
     back on a different IP. The app keeps retrying, picks up the new address, and returns to live
     on its own — it never sits on "Connecting…" indefinitely.

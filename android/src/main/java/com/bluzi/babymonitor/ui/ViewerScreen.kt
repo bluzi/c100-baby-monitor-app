@@ -63,11 +63,13 @@ import com.bluzi.babymonitor.data.AppStore
 import com.bluzi.babymonitor.data.Settings
 import com.bluzi.babymonitor.monitor.AlarmKind
 import com.bluzi.babymonitor.monitor.CameraControl
+import com.bluzi.babymonitor.monitor.Loudness
 import com.bluzi.babymonitor.monitor.MonitorHub
 import com.bluzi.babymonitor.monitor.MonitorService
 import com.bluzi.babymonitor.monitor.STATUS_LIVE
 import com.bluzi.babymonitor.monitor.VideoSurface
 import com.bluzi.babymonitor.monitor.effectiveThresholdDb
+import com.bluzi.babymonitor.monitor.loudnessWarning
 import com.bluzi.babymonitor.xiaomi.Device
 import com.bluzi.babymonitor.xiaomi.NightVisionMode
 import kotlinx.coroutines.CancellationException
@@ -80,6 +82,16 @@ private tailrec fun android.content.Context.findActivity(): Activity? = when (th
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** LIVE-20: open whichever of the phone's settings is keeping the monitor quiet. */
+private fun openSilencingSettings(context: Context, loudness: Loudness) {
+    val sound = Intent(AndroidSettings.ACTION_SOUND_SETTINGS)
+    val target =
+        if (loudness == Loudness.SILENCED_BY_DND) Intent(AndroidSettings.ACTION_ZEN_MODE_PRIORITY_SETTINGS) else sound
+    // Not every phone has the Do Not Disturb screen; every phone has the sound one.
+    runCatching { context.startActivity(target) }
+        .onFailure { runCatching { context.startActivity(sound) } }
 }
 
 /** LIVE-13: is the phone on a network the camera could be on (Wi-Fi, or wired via a dock)? */
@@ -306,7 +318,22 @@ fun ViewerScreen(
         } else {
             null
         }
-    val banner = alarmBanner ?: feedbackBanner
+
+    // LIVE-20: the phone is silencing the monitor. It goes where the alarm goes, because the
+    // warnings under the status line hide with the controls and this one must not. A ringing alarm
+    // still outranks it: that banner is how it is acknowledged.
+    val loudness by MonitorService.loudness.collectAsState()
+    val silencedBanner: (@Composable (Modifier) -> Unit)? =
+        loudnessWarning(loudness)?.takeIf { running }?.let { warning ->
+            { modifier ->
+                SilencedBanner(
+                    text = "$warning — you may not hear the baby",
+                    onFix = { openSilencingSettings(context, loudness) },
+                    modifier = modifier,
+                )
+            }
+        }
+    val banner = alarmBanner ?: silencedBanner ?: feedbackBanner
 
     // ALRM-12: the trigger mark reflects what would actually alarm — dial plus learned tuning.
     val calibrationSteps by MonitorHub.calibrationSteps.collectAsState()

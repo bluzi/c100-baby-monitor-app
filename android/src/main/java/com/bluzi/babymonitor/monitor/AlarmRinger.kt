@@ -8,14 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import com.bluzi.babymonitor.data.AppStore
-import com.bluzi.babymonitor.data.Settings
 import com.bluzi.babymonitor.log.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,26 +30,20 @@ import kotlinx.coroutines.launch
  *
  * This class is the last link between a crying baby and a sleeping parent, so it is paranoid:
  *  - it never throws (a crash here would take monitoring down at the worst possible moment),
- *  - it raises the phone's alarm volume if the user left it down, and puts it back (ALRM-10),
+ *  - it leaves the phone's alarm volume to [FullVolume], which holds it at full for as long as
+ *    monitoring runs (ALRM-10) — so an alarm is never the first moment anyone finds out it is down,
  *  - it reports whether it actually started, so a swallowed alarm can be retried (WATCH-6).
  */
 class AlarmRinger(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val store: AppStore,
 ) : Ringer {
     companion object {
         const val CHANNEL_ID = "alerts"
         const val NOTIFICATION_ID = 2
-
-        /** Alarm volume floor while ringing, as a fraction of the stream's max (ALRM-10). */
-        private const val MIN_ALARM_VOLUME_FRACTION = 0.5
     }
 
     private var job: Job? = null
-
-    private val audio: AudioManager
-        get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     /**
      * Start ringing [kind]. Returns false when another alarm is already sounding — the caller must
@@ -73,7 +64,6 @@ class AlarmRinger(
         // The sound IS the alarm; the notification is a convenience. Start the sound first, and let
         // nothing here throw: a throw after marking the alarm active would leave it "ringing" with
         // no sound and no way to acknowledge — and would block every later alarm, all night.
-        raiseAlarmVolume()
         job = scope.launch {
             try {
                 playLoop(sound, volume, vibrate, kind)
@@ -99,7 +89,6 @@ class AlarmRinger(
         job = null
         MonitorHub.activeAlarm.value = null
         stopVibration()
-        restoreAlarmVolume()
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(NOTIFICATION_ID)
@@ -218,45 +207,6 @@ class AlarmRinger(
 
     private fun stopVibration() {
         runCatching { vibrator?.cancel() }
-    }
-
-    // --- the phone's own alarm volume (ALRM-10) --------------------------------
-
-    private fun raiseAlarmVolume() {
-        try {
-            val am = audio
-            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-            val current = am.getStreamVolume(AudioManager.STREAM_ALARM)
-            val floor = Math.max(1, (max * MIN_ALARM_VOLUME_FRACTION).toInt())
-            if (current < floor) {
-                store.setAlarmVolumeRestore(previous = current, raisedTo = floor)
-                am.setStreamVolume(AudioManager.STREAM_ALARM, floor, 0)
-                Log.w("service", "alarm volume was $current/$max — raised to $floor to be audible")
-            }
-        } catch (e: Exception) {
-            // Do Not Disturb without policy access, or an OEM that forbids it. The sound still
-            // plays at whatever volume the user has; never let this stop the alarm.
-            Log.w("service", "could not raise the alarm volume: ${e.message}")
-        }
-    }
-
-    /** Put the user's alarm volume back — also on the first run after a mid-alarm process death. */
-    fun restoreAlarmVolume() {
-        val (previous, raisedTo) = store.alarmVolumeRestore() ?: return
-        store.setAlarmVolumeRestore(null, null)
-        try {
-            val current = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-            if (current != raisedTo) {
-                // The user has since set the alarm volume themselves. Theirs wins — putting our old
-                // value back could silence the alarm clock they just set (ALRM-10).
-                Log.i("service", "alarm volume changed by the user ($current) — leaving it alone")
-                return
-            }
-            audio.setStreamVolume(AudioManager.STREAM_ALARM, previous, 0)
-            Log.i("service", "alarm volume restored to $previous")
-        } catch (e: Exception) {
-            Log.w("service", "could not restore the alarm volume: ${e.message}")
-        }
     }
 
     private fun postNotification(kind: AlarmKind, cameraName: String) {

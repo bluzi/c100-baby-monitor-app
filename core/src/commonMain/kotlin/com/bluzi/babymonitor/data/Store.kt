@@ -296,8 +296,8 @@ class AppStore(private val kv: KeyValueStore, private val box: SecretBox) {
     fun setMonitoring(on: Boolean) = kv.put(KEY_MONITORING, on.toString())
 
     /**
-     * ALRM-10: the alarm volume the user had before we raised it, and what we raised it to.
-     * Persisted so a process death mid-alarm still puts their phone back the way they left it —
+     * LIVE-20: the alarm volume the user had before we raised it, and what we raised it to.
+     * Persisted so a process death while monitoring still puts their phone back the way they left it —
      * and the "raised to" half is what lets us tell our own change from one the user made since,
      * so we never silence the alarm clock they set in the meantime.
      */

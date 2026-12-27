@@ -231,26 +231,50 @@ fun StatusAndLevel(
  * auto-hidden; its Acknowledge button silences the alarm.
  */
 @Composable
-fun AlarmBanner(text: String, onAcknowledge: () -> Unit, modifier: Modifier = Modifier) {
+fun AlarmBanner(text: String, onAcknowledge: () -> Unit, modifier: Modifier = Modifier) =
+    UrgentBanner(Icons.Filled.NotificationsActive, text, "ACKNOWLEDGE", onAcknowledge, modifier)
+
+/**
+ * LIVE-20: the phone is keeping the monitor quiet and the app cannot override it. As loud on screen
+ * as a ringing alarm, and in the same place, because it is the one state in which a crying baby
+ * makes no sound at all.
+ */
+@Composable
+fun SilencedBanner(text: String, onFix: () -> Unit, modifier: Modifier = Modifier) =
+    UrgentBanner(Icons.Filled.VolumeOff, text, "FIX", onFix, modifier)
+
+@Composable
+private fun UrgentBanner(
+    icon: ImageVector,
+    text: String,
+    action: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
     val onError = MaterialTheme.colorScheme.onError // dark-on-salmon: readable at a glance
     Row(
-        // The whole banner acknowledges — at 3am, half-asleep, the most urgent control in the
+        // The whole banner is the button — at 3am, half-asleep, the most urgent control in the
         // app must be the easiest thing on the screen to hit.
         modifier
             .fillMaxWidth()
-            .clickable(onClick = onAcknowledge)
+            .clickable(onClick = onClick)
             .background(MaterialTheme.colorScheme.error, RoundedCornerShape(12.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = onError)
+        Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = onError)
             Box(Modifier.padding(start = 10.dp)) {
                 Text(text, color = onError, style = MaterialTheme.typography.titleSmall)
             }
         }
-        Text("ACKNOWLEDGE", color = onError, style = MaterialTheme.typography.labelLarge)
+        Text(
+            action,
+            color = onError,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(start = 16.dp),
+        )
     }
 }
 

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -28,6 +29,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -46,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -63,13 +66,14 @@ import com.bluzi.babymonitor.data.AppStore
 import com.bluzi.babymonitor.data.Settings
 import com.bluzi.babymonitor.monitor.AlarmKind
 import com.bluzi.babymonitor.monitor.CameraControl
-import com.bluzi.babymonitor.monitor.Loudness
 import com.bluzi.babymonitor.monitor.MonitorHub
 import com.bluzi.babymonitor.monitor.MonitorService
+import com.bluzi.babymonitor.monitor.MonitorVolume
 import com.bluzi.babymonitor.monitor.STATUS_LIVE
 import com.bluzi.babymonitor.monitor.VideoSurface
+import com.bluzi.babymonitor.monitor.VolumeLevel
 import com.bluzi.babymonitor.monitor.effectiveThresholdDb
-import com.bluzi.babymonitor.monitor.loudnessWarning
+import com.bluzi.babymonitor.monitor.readMonitorVolume
 import com.bluzi.babymonitor.xiaomi.Device
 import com.bluzi.babymonitor.xiaomi.NightVisionMode
 import kotlinx.coroutines.CancellationException
@@ -84,14 +88,22 @@ private tailrec fun android.content.Context.findActivity(): Activity? = when (th
     else -> null
 }
 
-/** LIVE-20: open whichever of the phone's settings is keeping the monitor quiet. */
-private fun openSilencingSettings(context: Context, loudness: Loudness) {
-    val sound = Intent(AndroidSettings.ACTION_SOUND_SETTINGS)
-    val target =
-        if (loudness == Loudness.SILENCED_BY_DND) Intent(AndroidSettings.ACTION_ZEN_MODE_PRIORITY_SETTINGS) else sound
-    // Not every phone has the Do Not Disturb screen; every phone has the sound one.
-    runCatching { context.startActivity(target) }
-        .onFailure { runCatching { context.startActivity(sound) } }
+private const val VOLUME_POLL_MS = 300L // quick enough that the number follows the volume keys
+
+/** LIVE-20: open whatever fixes a monitor that is too quiet — the slider, or Do Not Disturb. */
+private fun openVolumeFix(context: Context, volume: MonitorVolume) {
+    if (volume.blockedByDnd) {
+        val opened = runCatching {
+            context.startActivity(Intent(AndroidSettings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
+        }.isSuccess
+        // Not every phone has that screen; every phone has the sound one.
+        if (!opened) runCatching { context.startActivity(Intent(AndroidSettings.ACTION_SOUND_SETTINGS)) }
+        return
+    }
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    runCatching {
+        audio.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+    }
 }
 
 /** LIVE-13: is the phone on a network the camera could be on (Wi-Fi, or wired via a dock)? */
@@ -290,6 +302,27 @@ fun ViewerScreen(
         onPip = if (running && pipAvailable) { { pipActivity?.enterPip(); poke() } } else null,
     )
 
+    // LIVE-20: polled, because Android documents no broadcast for a volume change — and a missed one
+    // here would be a feed claiming to be loud while it is not. Only while the feed is on screen.
+    var volume by remember { mutableStateOf(readMonitorVolume(context)) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                volume = readMonitorVolume(context)
+                delay(VOLUME_POLL_MS)
+            }
+        }
+    }
+    // LIVE-20: the volume keys change what is being heard here — the alarm stream, not media.
+    DisposableEffect(Unit) {
+        val activity = context.findActivity()
+        activity?.volumeControlStream = AudioManager.STREAM_ALARM
+        onDispose { activity?.volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE }
+    }
+    val volumeIndicator: @Composable (Modifier) -> Unit = { modifier ->
+        VolumeIndicator(volume, settings.muted, onClick = { openVolumeFix(context, volume) }, modifier = modifier)
+    }
+
     val alarmBanner: (@Composable (Modifier) -> Unit)? = activeAlarm?.let { kind ->
         { modifier ->
             AlarmBanner(
@@ -318,22 +351,7 @@ fun ViewerScreen(
         } else {
             null
         }
-
-    // LIVE-20: the phone is silencing the monitor. It goes where the alarm goes, because the
-    // warnings under the status line hide with the controls and this one must not. A ringing alarm
-    // still outranks it: that banner is how it is acknowledged.
-    val loudness by MonitorService.loudness.collectAsState()
-    val silencedBanner: (@Composable (Modifier) -> Unit)? =
-        loudnessWarning(loudness)?.takeIf { running }?.let { warning ->
-            { modifier ->
-                SilencedBanner(
-                    text = "$warning — you may not hear the baby",
-                    onFix = { openSilencingSettings(context, loudness) },
-                    modifier = modifier,
-                )
-            }
-        }
-    val banner = alarmBanner ?: silencedBanner ?: feedbackBanner
+    val banner = alarmBanner ?: feedbackBanner
 
     // ALRM-12: the trigger mark reflects what would actually alarm — dial plus learned tuning.
     val calibrationSteps by MonitorHub.calibrationSteps.collectAsState()
@@ -423,12 +441,17 @@ fun ViewerScreen(
         // BG-18: in a PiP window there is only room for the picture — no chrome, no banner.
         actions, if (inPip) null else banner, notice,
         controlsVisible && !inPip, videoSurface,
+        // LIVE-20: with the controls hidden, a volume that is too low stays on screen by itself.
+        pinnedVolume = volumeIndicator.takeIf { !controlsVisible && !inPip && volume.level != VolumeLevel.OK },
         menu = {
-            OverlayMenu(
-                onCameras = { showCameras = true },
-                onSignOut = { showSignOut = true },
-                onAbout = { showAbout = true },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                volumeIndicator(Modifier)
+                OverlayMenu(
+                    onCameras = { showCameras = true },
+                    onSignOut = { showSignOut = true },
+                    onAbout = { showAbout = true },
+                )
+            }
         },
         onToggleControls = ::toggleControls, onPoke = ::poke,
     )
@@ -556,6 +579,7 @@ private fun ViewerContent(
     notice: (@Composable () -> Unit)?,
     controlsVisible: Boolean,
     videoSurface: @Composable (Modifier) -> Unit,
+    pinnedVolume: (@Composable (Modifier) -> Unit)?,
     menu: @Composable () -> Unit,
     onToggleControls: () -> Unit,
     onPoke: () -> Unit,
@@ -628,6 +652,12 @@ private fun ViewerContent(
                 IconButtonRow(actions, Modifier.fillMaxWidth())
             }
         }
+        pinnedVolume?.invoke(
+            Modifier
+                .align(Alignment.TopEnd)
+                .safeDrawingPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        )
         // The alarm banner (or the post-alarm question) is always visible and never auto-hides (LIVE-9).
         banner?.invoke(
             Modifier

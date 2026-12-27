@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -45,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.CircleShape
 import com.bluzi.babymonitor.data.Settings
 import com.bluzi.babymonitor.monitor.LevelMeter
+import com.bluzi.babymonitor.monitor.MonitorVolume
+import com.bluzi.babymonitor.monitor.VolumeLevel
 import com.bluzi.babymonitor.monitor.displayLevelDb
 import com.bluzi.babymonitor.monitor.statusLine
 import com.bluzi.babymonitor.xiaomi.NightVisionMode
@@ -119,6 +122,36 @@ fun viewerActions(
     // a live feed on an OS that will float it.
     onPip?.let { ViewerAction(Icons.Filled.PictureInPictureAlt, "Picture-in-picture", onClick = it) },
 )
+
+/**
+ * LIVE-20: how loud the monitor is. Plain text when it is loud enough; a filled, coloured pill with
+ * its own icon and words when it is not, so a phone left turned down is seen at a glance.
+ */
+@Composable
+fun VolumeIndicator(volume: MonitorVolume, muted: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val (icon, fill, content) = when (volume.level) {
+        VolumeLevel.OK ->
+            Triple(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, Color.Transparent, Color.White)
+        VolumeLevel.WARNING -> Triple(Icons.Filled.WarningAmber, colors.secondary, colors.background)
+        VolumeLevel.ERROR -> Triple(Icons.Filled.Error, colors.error, colors.onError)
+    }
+    Row(
+        modifier
+            .background(fill, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = content)
+        Text(
+            volume.text(muted),
+            color = content,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
 
 /** LIVE-9: the less-used actions behind a top-right menu instead of always-visible buttons. */
 @Composable
@@ -231,50 +264,26 @@ fun StatusAndLevel(
  * auto-hidden; its Acknowledge button silences the alarm.
  */
 @Composable
-fun AlarmBanner(text: String, onAcknowledge: () -> Unit, modifier: Modifier = Modifier) =
-    UrgentBanner(Icons.Filled.NotificationsActive, text, "ACKNOWLEDGE", onAcknowledge, modifier)
-
-/**
- * LIVE-20: the phone is keeping the monitor quiet and the app cannot override it. As loud on screen
- * as a ringing alarm, and in the same place, because it is the one state in which a crying baby
- * makes no sound at all.
- */
-@Composable
-fun SilencedBanner(text: String, onFix: () -> Unit, modifier: Modifier = Modifier) =
-    UrgentBanner(Icons.Filled.VolumeOff, text, "FIX", onFix, modifier)
-
-@Composable
-private fun UrgentBanner(
-    icon: ImageVector,
-    text: String,
-    action: String,
-    onClick: () -> Unit,
-    modifier: Modifier,
-) {
+fun AlarmBanner(text: String, onAcknowledge: () -> Unit, modifier: Modifier = Modifier) {
     val onError = MaterialTheme.colorScheme.onError // dark-on-salmon: readable at a glance
     Row(
-        // The whole banner is the button — at 3am, half-asleep, the most urgent control in the
+        // The whole banner acknowledges — at 3am, half-asleep, the most urgent control in the
         // app must be the easiest thing on the screen to hit.
         modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onAcknowledge)
             .background(MaterialTheme.colorScheme.error, RoundedCornerShape(12.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = onError)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = onError)
             Box(Modifier.padding(start = 10.dp)) {
                 Text(text, color = onError, style = MaterialTheme.typography.titleSmall)
             }
         }
-        Text(
-            action,
-            color = onError,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(start = 16.dp),
-        )
+        Text("ACKNOWLEDGE", color = onError, style = MaterialTheme.typography.labelLarge)
     }
 }
 

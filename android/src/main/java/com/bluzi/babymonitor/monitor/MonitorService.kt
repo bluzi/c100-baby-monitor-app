@@ -22,15 +22,9 @@ import com.bluzi.babymonitor.log.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -52,12 +46,6 @@ class MonitorService : Service() {
         const val EXTRA_EXIT = "exit" // BG-19: a Stop the parent chose also closes the app
         const val CHANNEL_ID = "monitoring"
         const val NOTIFICATION_ID = 1
-
-        /** LIVE-20: how often the volume is checked — the longest it can stay turned down. */
-        private const val VOLUME_CHECK_MS = 1_000L
-
-        /** LIVE-20: whether the phone is letting the monitor be heard, for the feed's warning. */
-        val loudness = MutableStateFlow(Loudness.FULL)
 
         fun start(context: Context, restart: Boolean = false) {
             val intent = Intent(context, MonitorService::class.java)
@@ -100,8 +88,6 @@ class MonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + crashGuard)
     private var ringer: AlarmRinger? = null
     private var engine: MonitorEngine? = null
-    private var fullVolume: FullVolume? = null
-    private var volumeJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     /** BG-19: the parent's own Stop — once the service is down, the app's process ends too. */
@@ -117,15 +103,9 @@ class MonitorService : Service() {
         )
         // BG-2 / WATCH-4: keep the persistent notification showing the real feed state.
         scope.launch {
-            // What the notification says is read afresh by buildNotification(); these are only the
-            // reasons to say it again. Mute is one of them (LIVE-20): it changes what is heard.
-            combine(
-                MonitorHub.status,
-                MonitorHub.cameraName,
-                MonitorHub.settings.map { it.muted }.distinctUntilChanged(),
-                loudness,
-                MonitorHub.running,
-            ) { _, _, _, _, running -> running }.collect { running ->
+            combine(MonitorHub.status, MonitorHub.cameraName, MonitorHub.running) { s, c, r ->
+                Triple(s, c, r)
+            }.collect { (_, _, running) ->
                 // A throw here (a system-server hiccup in notify()) would kill the collector for
                 // the life of the service — the notification would silently freeze on stale text
                 // all night. Never let one failed update end the updates.
@@ -154,7 +134,7 @@ class MonitorService : Service() {
                 // The alarm notification outlives the process (it is ongoing). If the user taps
                 // Acknowledge after a restart there is no engine and no ringer — build one anyway
                 // so the tap always silences the alarm and clears the notification.
-                val alarm = ringer ?: AlarmRinger(this, scope).also { ringer = it }
+                val alarm = ringer ?: AlarmRinger(this, scope, Stores.app(this)).also { ringer = it }
                 val engineAck = MonitorHub.onAcknowledge
                 if (engineAck != null) engineAck() else alarm.acknowledge()
                 if (!MonitorHub.running.value) {
@@ -168,7 +148,7 @@ class MonitorService : Service() {
                 val sound = intent.getStringExtra(EXTRA_SOUND)
                 var previewJob: kotlinx.coroutines.Job? = null
                 if (sound != null) {
-                    val alarm = ringer ?: AlarmRinger(this, scope).also { ringer = it }
+                    val alarm = ringer ?: AlarmRinger(this, scope, Stores.app(this)).also { ringer = it }
                     val volume = intent.getDoubleExtra(EXTRA_VOLUME, Settings().cryAlarmVolume)
                     val vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, false)
                     val kind = AlarmKind.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_KIND) }
@@ -195,8 +175,12 @@ class MonitorService : Service() {
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .cancel(BootReceiver.NOTIFICATION_ID)
         acquireLocks()
-        holdFullVolume()
-        if (ringer == null) ringer = AlarmRinger(this, scope)
+        if (ringer == null) {
+            ringer = AlarmRinger(this, scope, Stores.app(this)).also {
+                // If we were killed mid-alarm, the user's alarm volume is still raised. Put it back.
+                it.restoreAlarmVolume()
+            }
+        }
         if (engine == null) {
             engine = MonitorEngine(Stores.app(this), scope, ringer!!, AndroidMedia)
         }
@@ -232,40 +216,11 @@ class MonitorService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.presence_video_online)
             .setContentTitle("Monitoring $camera")
-            // Real state, kept current (BG-2/WATCH-4) — including that nobody can hear it (LIVE-20).
-            .setContentText(
-                notificationText(MonitorHub.status.value, MonitorHub.settings.value.muted, loudness.value),
-            )
+            .setContentText(friendlyStatus(MonitorHub.status.value)) // real state, kept current (BG-2/WATCH-4)
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build()
-    }
-
-    /**
-     * LIVE-20: hold the phone's alarm volume — which everything here plays on — at full until
-     * monitoring stops, whoever turns it down and however often.
-     */
-    private fun holdFullVolume() {
-        if (volumeJob?.isActive == true) return // reopening the app re-enters here (BG-5)
-        val hold = FullVolume(AndroidAlarmVolume(this), Stores.app(this)).also { fullVolume = it }
-        updateLoudness { hold.start() }
-        volumeJob = scope.launch {
-            while (isActive) {
-                delay(VOLUME_CHECK_MS)
-                updateLoudness { hold.check() }
-            }
-        }
-    }
-
-    /** One failed check must never end the checking: the volume would then be anyone's to turn down. */
-    private fun updateLoudness(read: () -> Loudness) {
-        val now = runCatching(read).getOrElse {
-            Log.w("service", "could not check the volume: ${it.message}", it)
-            return
-        }
-        if (now != loudness.value) Log.w("service", "loudness: ${loudness.value} -> $now")
-        loudness.value = now
     }
 
     private fun acquireLocks() {
@@ -289,13 +244,6 @@ class MonitorService : Service() {
         engine?.stop()
         engine = null
         ringer?.acknowledge()
-        volumeJob?.cancel()
-        volumeJob = null
-        fullVolume?.let { hold ->
-            runCatching { hold.release() } // LIVE-20: the phone goes back to how it was found
-                .onFailure { Log.w("service", "could not restore the alarm volume: ${it.message}", it) }
-        }
-        fullVolume = null
         wakeLock?.release()
         wakeLock = null
         wifiLock?.release()

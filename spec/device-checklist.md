@@ -6,7 +6,7 @@ calling a release done. Each step names the criteria it verifies.
 Steps 1–25 are the **phone** checklist. Most are `[mobile]` and run on **both** phones — Android and
 iOS. A handful are marked **(Android)** in the step title because they exercise an Android-specific
 surface: the persistent notification (3) — the Android face of the shared status surface (BG-2/BG-3),
-where iOS wears a Live Activity — plus the lock-screen view (12), the full-volume hold (13), the
+where iOS wears a Live Activity — plus the lock-screen view (12), the alarm-stream volume (13), the
 battery-optimisation exemption (14), and the reboot notification (16), which are genuinely
 Android-only behaviours. Their iOS counterparts — which answer the same hazards differently — are in
 the **iOS addendum** after step 25. The **desktop** checklist is last, run
@@ -92,26 +92,26 @@ platform can do less than another.
     shows no picture-in-picture button, and monitoring is unaffected. Restore the permission — the
     button returns.
 
-13. **(Android) Full volume, whatever the phone says (LIVE-20, ALRM-10):** note the phone's alarm volume,
-    then turn media, ring and alarm volume all the way down and set the phone to silent. Open the
-    app: the feed is heard at full volume. Press volume-down until the media slider is at zero — the
-    monitor does not get quieter, and a video in another app stays silent. Drag the *alarm* slider
-    down — it is back at full within a second. Mute the feed and trigger the noise alarm — it still
-    rings loudly. Stop monitoring: the alarm volume is back where it was. Repeat, but force-stop the
-    app while monitoring: the next time it is opened and then stopped, the volume is still put back.
-13a. **(Android) What silences it anyway is said (LIVE-20):** while monitoring, turn on Do Not Disturb
-    with alarms *not* allowed (or "total silence"). Within a second or two the live feed shows a
-    warning in the middle of the screen — still there after a tap hides the controls — and the
-    notification says Do Not Disturb is silencing the monitor. Tapping the warning opens the phone's
-    settings. Turn Do Not Disturb off: sound returns at full, and both warnings clear. Do Not Disturb
-    with alarms allowed changes nothing: the monitor stays loud and nothing warns. Then mute the feed:
-    the notification says "muted".
+13. **(Android) Alarm audibility at zero volume (ALRM-10):** turn the phone's alarm volume all the way down,
+    then trigger the noise alarm — it is still audible, and the volume is put back where the user
+    had it after acknowledging. Repeat, but force-stop the app while it rings: on next launch the
+    volume is still put back. Repeat once more and, while it rings, change the alarm volume
+    yourself — after acknowledging, *your* setting is the one that survives.
+13a. **(Android) The monitor's volume is on the feed (LIVE-20):** turn media volume to zero and set the
+    phone to silent, with the alarm volume high — the feed is still heard, and its volume shows at the
+    top. With the feed open, press volume-down: the *alarm* volume goes down, and the number follows.
+    Below half it turns to a warning, below a quarter to an error, each with its own colour, icon and
+    words. Tap the video to hide the controls: the warning or error stays; at a good volume nothing
+    does. Tap it — the phone's volume slider opens. **Mute** from the app — silence, at any volume,
+    and it reads "Muted", nothing like the low-volume warning; unmute — the sound is back as loud as
+    it was. Leave the app: the keys change media volume again.
+    Then turn on Do Not Disturb with alarms *not* allowed: the feed goes silent and says Do Not
+    Disturb is why; tapping it opens those settings. Turn it off — the volume shows again. Last,
+    connect headphones, then a Bluetooth speaker in another room: the monitor is still heard from the
+    phone itself.
 13b. **Camera moved (WATCH-8, LIVE-5):** while monitoring, reboot the router so the camera comes
     back on a different IP. The app keeps retrying, picks up the new address, and returns to live
     on its own — it never sits on "Connecting…" indefinitely.
-13c. **(Android) Headphones, Bluetooth and calls (LIVE-20):** plug in headphones, then connect a
-    Bluetooth speaker in another room: the monitor is still heard from the phone itself. Take a phone
-    call while the feed is playing: the baby can still be heard during the call.
 14. **(Android) Battery exemption (BG-9):** with the app not exempt from battery optimisation, the live feed
     shows the warning and its button opens the system exemption prompt; once granted, the warning
     is gone.

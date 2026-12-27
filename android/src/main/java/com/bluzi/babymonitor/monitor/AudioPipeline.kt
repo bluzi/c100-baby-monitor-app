@@ -59,10 +59,9 @@ class OpusAudioPlayer(
         )
         val t = AudioTrack(
             AudioAttributes.Builder()
-                // LIVE-20: the alarm stream, not media. It ignores the media volume and silent mode,
-                // it is not muted during a phone call, and it plays from the phone itself even with
-                // headphones or a Bluetooth speaker connected. It is also what lets the monitor be
-                // held at full (FullVolume) without turning up every other app on the phone.
+                // LIVE-20: the alarm stream, not media, so a phone turned down or silenced for
+                // everything else is still a loud monitor. The live feed shows this stream's volume
+                // (MonitorVolume); change one and the other must follow, or it reports the wrong one.
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),

@@ -84,11 +84,11 @@ learning may only ever nudge, within hard bounds, and never in secret.
   times — a window that may cross midnight (e.g. 19:00–07:00). Outside the window nothing
   triggers. A window whose start equals its end means always. Schedule changes take effect
   immediately.
-- **ALRM-10** `[android]` `[device]` An alarm nobody can hear is not an alarm: on Android it never
-  depends on the phone's alarm volume, because the monitor holds that at full for as long as it runs
-  and puts it back afterwards (LIVE-20) — muted feed or not. How loud an alarm rings is its own volume
-  setting (ALRM-11) and nothing else. (A desktop has no alarm volume of its own to raise; what it does
-  instead is DESK-23.)
+- **ALRM-10** `[android]` `[device]` An alarm nobody can hear is not an alarm: if the phone's alarm
+  stream volume is turned down, it is raised for the duration of the alarm and put back to what the
+  user had once the alarm is acknowledged — including after the app is killed while ringing. If the
+  user themselves changed the alarm volume in the meantime, theirs wins and nothing is put back. (A
+  desktop has no alarm volume of its own to raise; what it does instead is DESK-23.)
 - **ALRM-10i** `[ios]` `[device]` The same hazard, answered with what iOS *can* do rather than what
   it cannot. The alarm plays on the media session that **ignores the silent switch**, so a phone set
   to silent still rings, and it vibrates (ALRM-11) if that alarm's vibrate is on. What iOS forbids

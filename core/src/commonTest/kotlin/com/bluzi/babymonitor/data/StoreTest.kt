@@ -290,7 +290,7 @@ class StoreTest {
     }
 
     @Test
-    fun `LIVE-20 the volume the phone had survives a process death — so it is put back as found`() {
+    fun `ALRM-10 the pre-alarm volume survives a process death — so the phone is put back as found`() {
         assertNull(store.alarmVolumeRestore()) // nothing raised → nothing to put back
         store.setAlarmVolumeRestore(previous = 0, raisedTo = 4)
         // Both halves survive a restart: what to restore, and what we set (to spot a user change).

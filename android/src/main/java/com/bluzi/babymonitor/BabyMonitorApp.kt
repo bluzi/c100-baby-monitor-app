@@ -1,10 +1,7 @@
 package com.bluzi.babymonitor
 
 import android.app.Application
-import com.bluzi.babymonitor.data.Stores
 import com.bluzi.babymonitor.log.Log
-import com.bluzi.babymonitor.monitor.AndroidAlarmVolume
-import com.bluzi.babymonitor.monitor.FullVolume
 
 /**
  * Wires the pure [Log] facade to `android.util.Log` before anything else in the process runs
@@ -28,12 +25,6 @@ class BabyMonitorApp : Application() {
             }
         }
         Log.i("app", "process start")
-
-        // LIVE-20: if the last process died while monitoring, the phone's alarm volume is still at
-        // full. Put it back whatever this process was started for — a boot, say (BG-10), after which
-        // nothing may be monitoring. If monitoring is about to resume, it raises it again itself.
-        runCatching { FullVolume(AndroidAlarmVolume(this), Stores.app(this)).restore() }
-            .onFailure { Log.w("app", "could not restore the alarm volume: ${it.message}") }
     }
 
     private companion object {

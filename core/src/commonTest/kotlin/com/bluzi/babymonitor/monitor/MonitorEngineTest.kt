@@ -13,6 +13,7 @@ import com.bluzi.babymonitor.net.TcpSocket
 import com.bluzi.babymonitor.net.UdpSocket
 import com.bluzi.babymonitor.runRealTimeTest
 import com.bluzi.babymonitor.xiaomi.Crypto
+import com.bluzi.babymonitor.xiaomi.Cs2
 import com.bluzi.babymonitor.xiaomi.Device
 import com.bluzi.babymonitor.xiaomi.Session
 import com.bluzi.babymonitor.xiaomi.base64ToBytes
@@ -103,6 +104,22 @@ class MonitorEngineTest {
         assertEquals(1, camera.sessions)
     }
 
+    @Test
+    fun `LIVE-2 mute reaches the speaker of a running stream and unmute brings the sound back`() = runRealTimeTest {
+        val media = NullMedia()
+        val e = MonitorEngine(store, scope, RecordingRinger(), media, ScriptedCamera(), cameraCloud())
+        engine = e
+
+        e.start()
+        media.awaitMuted(false)
+
+        MonitorHub.applySettings(MonitorHub.settings.value.copy(muted = true))
+        media.awaitMuted(true)
+
+        MonitorHub.applySettings(MonitorHub.settings.value.copy(muted = false))
+        media.awaitMuted(false)
+    }
+
     // --- the scripted camera -------------------------------------------------
 
     /**
@@ -162,7 +179,7 @@ class MonitorEngineTest {
 
         init {
             // PROTO-20: the MISS session says yes.
-            for (b in tcpFrame(drw(authOk()))) incoming.trySend(b)
+            for (b in Cs2.tcpFrame(drw(authOk()))) incoming.trySend(b)
         }
 
         override suspend fun connect(host: String, port: Int) {}
@@ -240,13 +257,6 @@ class MonitorEngineTest {
             return b
         }
 
-        fun tcpFrame(payload: ByteArray): ByteArray {
-            val b = ByteArray(4 + payload.size)
-            putBeU32(b, 0, payload.size)
-            payload.copyInto(b, 4)
-            return b
-        }
-
         fun putBeU32(b: ByteArray, off: Int, v: Int) {
             b[off] = (v ushr 24).toByte()
             b[off + 1] = (v ushr 16).toByte()
@@ -293,10 +303,29 @@ private class RecordingRinger : Ringer {
 }
 
 private class NullMedia : MediaFactory {
+    @Volatile
+    private var output: AudioOutput? = null
+
+    /**
+     * Suspends until the stream's speaker exists and is in this state. Shorter than the ten seconds
+     * after which a camera that sends no audio is reconnected: a new session starts from the current
+     * settings, so waiting that long would pass even if mute never reached the running stream.
+     */
+    suspend fun awaitMuted(expected: Boolean) = withTimeout(5_000) {
+        while (output?.muted != expected) delay(10)
+    }
+
     override fun audio(onPcmWindow: (pcm: ShortArray, sampleRate: Int) -> Unit): AudioOutput =
         object : AudioOutput {
+            @Volatile
             override var muted: Boolean = false
-            override fun start() {}
+
+            // Visible to the test only once started: before that the engine is still setting it up,
+            // and a mute landing then would be picked up by the setup rather than by the running stream.
+            override fun start() {
+                output = this
+            }
+
             override fun push(packet: ByteArray, ptsMs: Long) {}
             override fun release() {}
         }

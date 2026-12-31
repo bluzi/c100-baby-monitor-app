@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -83,6 +84,7 @@ fun viewerActions(
     onSettings: () -> Unit,
     onStop: () -> Unit,
     onPip: (() -> Unit)? = null,
+    onWholePicture: (() -> Unit)? = null,
 ): List<ViewerAction> = viewerActionKinds(running, status).flatMap { kind ->
     when (kind) {
         ViewerActionKind.Resume -> listOf(ViewerAction(Icons.Filled.PlayArrow, "Resume", onClick = onResume))
@@ -112,7 +114,7 @@ fun viewerActions(
                 onClick = onPictureQuality,
             ),
         )
-        ViewerActionKind.Alerts -> listOf(ViewerAction(Icons.Filled.Tune, "Alerts", onClick = onSettings))
+        ViewerActionKind.Alerts -> listOf(ViewerAction(Icons.Filled.Tune, "Settings", onClick = onSettings))
     }
     // LIVE-9: switching camera, signing out, and About are rare — they live in the top-right
     // menu (OverlayMenu), keeping the button row down to what a night actually needs.
@@ -121,6 +123,8 @@ fun viewerActions(
     // is appended here rather than in core's shared control set. The caller decides when it is usable —
     // a live feed on an OS that will float it.
     onPip?.let { ViewerAction(Icons.Filled.PictureInPictureAlt, "Picture-in-picture", onClick = it) },
+    // LIVE-22: there only while zoomed, so its presence is what says the picture is not all of it.
+    onWholePicture?.let { ViewerAction(Icons.Filled.ZoomOut, "Zoomed in — show the whole picture", onClick = it) },
 )
 
 /**

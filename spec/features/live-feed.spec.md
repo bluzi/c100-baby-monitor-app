@@ -13,12 +13,14 @@ state. Monitoring starts when the live feed opens and keeps running until explic
   **always-visible, latched mute control** is what says it — DESK-8. The rule it must satisfy is
   the same one: never a changed glyph alone.)
 - **LIVE-20** `[android]` **How loud the monitor is, is always known, and hard to miss when it is too
-  quiet.** The feed plays at the phone's **alarm** volume, like the alarms: the media volume and silent
-  mode do not touch it, so a phone kept quiet for everything else can still be a loud monitor.
+  quiet.** Unless the parent chooses otherwise (LIVE-21), the feed plays at the phone's **alarm** volume,
+  like the alarms: the media volume and silent mode do not touch it, so a phone kept quiet for everything
+  else can still be a loud monitor.
 
-  The live feed shows that volume, as a percentage, kept current as it changes. Below **half** it is a
-  warning; below a **quarter** — zero included — it is an error, and so is Do Not Disturb set to block
-  alarms, which silences the monitor whatever its volume, and is named as the reason. A warning and an
+  The live feed shows the volume the feed is playing at, as a percentage, kept current as it changes.
+  Below **half** it is a warning; below a **quarter** — zero included — it is an error, and so is Do Not
+  Disturb set to block that sound, which silences the monitor whatever its volume, and is named as the
+  reason — and only when it is the reason. A warning and an
   error each have their own colour, icon and words, never colour alone and never those of the app's own
   mute (LIVE-2), which works the same at any volume. **They stay on screen when the controls are
   hidden** (LIVE-11); only a good volume hides with them.
@@ -26,9 +28,16 @@ state. Monitoring starts when the live feed opens and keeps running until explic
   It can be fixed from there: while the live feed is on screen the phone's volume keys change the
   monitor's volume, and tapping the volume opens the phone's volume slider — or its Do Not Disturb
   settings, when those are the cause. The app never turns the feed up or down by itself, except that a
-  ringing alarm raises a volume that is too low for as long as it rings (ALRM-10).
+  ringing alarm raises an alarm volume that is too low for as long as it rings (ALRM-10).
   (An iPhone's feed follows the iPhone's volume — IOS-6; a desktop's follows the machine's output —
   DESK-23.)
+- **LIVE-21** `[android]` **Settings let the parent choose which of the phone's volumes the feed plays at:
+  alarm (the default) or media.** On media the feed follows the media volume and goes wherever the phone's
+  media goes, headphones and Bluetooth included; the setting says so. Everything LIVE-20 promises then
+  holds for the media volume: the percentage and its warnings, the volume keys, the slider a tap opens,
+  and Do Not Disturb when it blocks media. The choice takes effect at once, without reconnecting the feed,
+  and persists; one that cannot be read back is alarm. **It never touches the alarms**: they always ring
+  at the alarm volume (ALRM-4, ALRM-10), even with media at zero, and the setting says that too.
 - **LIVE-3** `[device]` Mute silences playback only — level monitoring and the noise alarm keep
   working exactly as when unmuted.
 - **LIVE-4** The connection state is always visible on the live feed: connecting, live,
@@ -120,6 +129,18 @@ state. Monitoring starts when the live feed opens and keeps running until explic
   alarm and the watchdog are unaffected (the reconnect is a normal one, and WATCH-3's grace is far
   longer than it takes), and changing the quality while the monitor is **stopped** reconnects nothing
   — it only records the choice, which the next stream is asked for.
+- **LIVE-22** `[android]` **The picture can be zoomed and moved by hand.** Two fingers zoom it, up to five
+  times, and what is under them stays under them; once zoomed, one finger drags it. The picture always
+  covers the screen: it never zooms out past the whole picture and never drags past its own edge. Zooming
+  and dragging are not taps and never show or hide the controls (LIVE-11), and a tap still does so
+  immediately, zoomed or not.
+
+  The zoom and position are kept **per camera** and are there again on the next launch, and after
+  switching away and back. A zoomed picture can be a picture with the baby just outside it, so it never
+  passes for the whole one: while zoomed, the controls include one that says so and shows the whole
+  picture again; a double tap on the picture does the same. A position that cannot be read back is the
+  whole picture. Zoom is only how this phone shows the picture: the sound, the alarms and other viewers
+  are unaffected. The floating window (BG-18) shows the same part of the picture.
 - **LIVE-19** `[desktop]` The mini shape does not carry the quality control. A tile earns only the
   controls a parent uses without thinking (DESK-8); a rare, deliberate choice that stops the sound for
   a second or two is the opposite of that, and it lives in the full shape.

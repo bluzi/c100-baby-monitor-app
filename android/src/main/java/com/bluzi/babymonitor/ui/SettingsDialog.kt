@@ -97,10 +97,10 @@ private fun ToggleRow(label: String, checked: Boolean, enabled: Boolean = true, 
 }
 
 /**
- * Alert settings: the crying alarm (ALRM-1/2/7/8) and the feed watchdog (WATCH-1), each with its
- * own sound, volume and vibrate (ALRM-11/14). Every change is pushed through [onChange]
- * immediately so it persists and takes effect right away. Each alarm's sub-settings stay visible
- * but disabled while that alarm is off.
+ * Settings: the volume the feed plays at (LIVE-21), then the crying alarm (ALRM-1/2/7/8) and the feed
+ * watchdog (WATCH-1), each with its own sound, volume and vibrate (ALRM-11/14). Every change is pushed
+ * through [onChange] immediately so it persists and takes effect right away. Each alarm's sub-settings
+ * stay visible but disabled while that alarm is off.
  */
 @Composable
 fun SettingsDialog(
@@ -123,14 +123,39 @@ fun SettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        title = { Text("Alert settings") },
+        title = { Text("Settings") },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // --- Live sound (LIVE-21) -----------------------------------------
+                SectionLabel("Live sound", first = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = settings.feedSound == Settings.FEED_SOUND_ALARM,
+                        onClick = { onChange(settings.copy(feedSound = Settings.FEED_SOUND_ALARM)) },
+                        label = { Text("Alarm volume") },
+                    )
+                    FilterChip(
+                        selected = settings.feedSound == Settings.FEED_SOUND_MEDIA,
+                        onClick = { onChange(settings.copy(feedSound = Settings.FEED_SOUND_MEDIA)) },
+                        label = { Text("Media volume") },
+                    )
+                }
+                Text(
+                    if (settings.feedSound == Settings.FEED_SOUND_MEDIA) {
+                        "Follows the media volume, and plays in headphones or a Bluetooth speaker when " +
+                            "one is connected. Alarms still ring at the alarm volume."
+                    } else {
+                        "Heard even when media is turned down or the phone is on silent."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
                 // --- Crying alarm --------------------------------------------------
-                SectionLabel("Crying alarm", first = true)
+                SectionLabel("Crying alarm")
                 ToggleRow("Alarm when the baby cries", alarmOn) { // ALRM-1
                     onChange(settings.copy(alarmEnabled = it))
                 }

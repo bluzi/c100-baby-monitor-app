@@ -34,7 +34,7 @@ platform can do less than another.
    first video frame.
 6. **Alarm audibility (ALRM-4):** mute the feed, set the sensitivity high, play a crying-baby clip
    at the camera for ~3 s. The phone beeps on the alarm stream and posts a notification; repeat
-   immediately — no second alarm until ~30 s have passed (ALRM-5). While the Alerts dialog is
+   immediately — no second alarm until ~30 s have passed (ALRM-5). While the settings dialog is
    open, the live level readout under the sensitivity slider moves with room sound and the peak
    readout tracks its maximum; closing and reopening the dialog resets the peak (ALRM-12).
 7. **Keepalive stability (PROTO-19):** leave the stream running 10+ minutes — the camera must
@@ -109,6 +109,22 @@ platform can do less than another.
     Disturb is why; tapping it opens those settings. Turn it off — the volume shows again. Last,
     connect headphones, then a Bluetooth speaker in another room: the monitor is still heard from the
     phone itself.
+13c. **(Android) The feed on media volume (LIVE-21, LIVE-20):** in settings, under "Live sound", switch to
+    media while listening — the sound moves over within a moment, the status never leaves Live, and the
+    volume shown becomes the media volume. The keys and the slider now change media; turn it below half
+    and below a quarter for the same warning and error as 13a. Set media to zero with Do Not Disturb on
+    but allowing media: it says the volume is 0%, not Do Not Disturb. Then block media in Do Not Disturb:
+    now it names it. Mute and unmute from the app, then switch back and forth while muted — silent
+    throughout. Connect headphones: the feed moves to them. With media at zero, trigger the crying alarm —
+    it rings at the alarm volume as always. Restart the app: still on media. Switch back to alarm.
+13d. **(Android) Zoom and move (LIVE-22, LIVE-11):** on the live feed, pinch out — the picture grows around
+    the fingers, smoothly, and stays sharp for the detail the camera has. Drag with one finger: it moves,
+    and stops at its edges with no black showing. Neither shows or hides the controls; a single tap still
+    does, with no delay. While zoomed a zoom-out button is in the bar: it brings back the whole picture
+    and goes away. Zoom again and double-tap: same. Pinch in as far as it goes: the whole picture, and no
+    button. At the whole picture, a tap from a finger that slides a little still counts as a tap. Zoom
+    onto the cot, float the picture (BG-18): the same part shows, inside the window's edges; return.
+    Force-stop and reopen: the same spot. Switch to another camera: its own zoom, or whole; and back.
 13b. **Camera moved (WATCH-8, LIVE-5):** while monitoring, reboot the router so the camera comes
     back on a different IP. The app keeps retrying, picks up the new address, and returns to live
     on its own — it never sits on "Connecting…" indefinitely.

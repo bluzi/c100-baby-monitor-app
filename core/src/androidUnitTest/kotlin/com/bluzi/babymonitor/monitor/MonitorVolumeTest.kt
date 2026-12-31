@@ -1,7 +1,12 @@
 package com.bluzi.babymonitor.monitor
 
+import android.app.NotificationManager
+import android.media.AudioManager
+import com.bluzi.babymonitor.data.Settings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MonitorVolumeTest {
     private fun level(current: Int, max: Int) = monitorVolume(current, max, doNotDisturb = false).level
@@ -53,5 +58,24 @@ class MonitorVolumeTest {
         val allowed = monitorVolume(current = 6, max = 7, doNotDisturb = true)
         assertEquals(VolumeLevel.OK, allowed.level)
         assertEquals(false, allowed.blockedByDnd)
+    }
+
+    @Test
+    fun `LIVE-21 the feed's volume is the alarm's unless media is chosen`() {
+        assertEquals(AudioManager.STREAM_ALARM, feedStream(Settings.FEED_SOUND_ALARM))
+        assertEquals(AudioManager.STREAM_MUSIC, feedStream(Settings.FEED_SOUND_MEDIA))
+    }
+
+    @Test
+    fun `LIVE-20+LIVE-21 media at zero blames Do Not Disturb only when it really blocks media`() {
+        // Media, unlike alarms, can be turned to zero by hand, and Do Not Disturb lets media through
+        // by default: naming it for a volume the parent turned down would send them to the wrong fix.
+        fun blocks(filter: Int, mediaAllowed: Boolean) =
+            doNotDisturbBlocks(Settings.FEED_SOUND_MEDIA, filter) { mediaAllowed }
+        assertFalse(blocks(NotificationManager.INTERRUPTION_FILTER_ALL, mediaAllowed = false))
+        assertFalse(blocks(NotificationManager.INTERRUPTION_FILTER_PRIORITY, mediaAllowed = true))
+        assertTrue(blocks(NotificationManager.INTERRUPTION_FILTER_PRIORITY, mediaAllowed = false))
+        assertFalse(blocks(NotificationManager.INTERRUPTION_FILTER_ALARMS, mediaAllowed = false))
+        assertTrue(blocks(NotificationManager.INTERRUPTION_FILTER_NONE, mediaAllowed = true))
     }
 }

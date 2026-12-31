@@ -1,5 +1,6 @@
 package com.bluzi.babymonitor.data
 
+import com.bluzi.babymonitor.ui.PictureFrame
 import com.bluzi.babymonitor.xiaomi.Device
 import com.bluzi.babymonitor.xiaomi.Session
 import kotlin.test.assertEquals
@@ -160,6 +161,48 @@ class StoreTest {
         assertEquals(Settings.QUALITY_HD, Settings.fromJson("""{"videoQuality":""}""").videoQuality)
         assertEquals(Settings.QUALITY_HD, Settings.fromJson("{}").videoQuality)
         assertEquals(Settings.QUALITY_SD, Settings.fromJson("""{"videoQuality":"sd"}""").videoQuality)
+    }
+
+    @Test
+    fun `LIVE-21 the feed's volume choice persists and defaults to alarm`() {
+        assertEquals(Settings.FEED_SOUND_ALARM, store.loadSettings().feedSound)
+        store.saveSettings(store.loadSettings().copy(feedSound = Settings.FEED_SOUND_MEDIA))
+        assertEquals(Settings.FEED_SOUND_MEDIA, AppStore(kv, MarkingSecretBox()).loadSettings().feedSound)
+    }
+
+    @Test
+    fun `LIVE-21 a choice nobody recognises reads back as alarm`() {
+        // Settings from before the choice existed must keep the volume they had.
+        assertEquals(Settings.FEED_SOUND_ALARM, Settings.fromJson("{}").feedSound)
+        assertEquals(Settings.FEED_SOUND_ALARM, Settings.fromJson("""{"feedSound":"ringtone"}""").feedSound)
+        assertEquals(Settings.FEED_SOUND_MEDIA, Settings.fromJson("""{"feedSound":"media"}""").feedSound)
+    }
+
+    @Test
+    fun `LIVE-22 the zoom and position persist per camera`() {
+        assertEquals(PictureFrame.WHOLE, store.pictureFrame("did-1"))
+        val cot = PictureFrame.of(2.5, 0.31, 0.64)
+        val door = PictureFrame.of(4.0, 0.8, 0.2)
+        store.savePictureFrame("did-1", cot)
+        store.savePictureFrame("did-2", door)
+        val reloaded = AppStore(kv, MarkingSecretBox())
+        assertEquals(cot, reloaded.pictureFrame("did-1"))
+        assertEquals(door, reloaded.pictureFrame("did-2"))
+        reloaded.savePictureFrame("did-1", PictureFrame.WHOLE)
+        assertEquals(PictureFrame.WHOLE, reloaded.pictureFrame("did-1"))
+        assertEquals(door, reloaded.pictureFrame("did-2"))
+    }
+
+    @Test
+    fun `LIVE-22 a corrupt position reads as the whole picture and can be written over`() {
+        kv.put("picture_frames_v1", "{broken")
+        assertEquals(PictureFrame.WHOLE, store.pictureFrame("did-1"))
+        val cot = PictureFrame.of(2.0, 0.5, 0.5)
+        store.savePictureFrame("did-1", cot)
+        assertEquals(cot, store.pictureFrame("did-1"))
+        kv.put("picture_frames_v1", """{"did-1":{"zoom":3},"did-2":7}""")
+        assertEquals(PictureFrame.WHOLE, store.pictureFrame("did-1"))
+        assertEquals(PictureFrame.WHOLE, store.pictureFrame("did-2"))
     }
 
     @Test

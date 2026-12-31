@@ -2,6 +2,7 @@ package com.bluzi.babymonitor.data
 
 import com.bluzi.babymonitor.json.JSONObject
 import com.bluzi.babymonitor.log.Log
+import com.bluzi.babymonitor.ui.PictureFrame
 import com.bluzi.babymonitor.xiaomi.Device
 import com.bluzi.babymonitor.xiaomi.Session
 import com.bluzi.babymonitor.xiaomi.base64ToBytes
@@ -89,6 +90,8 @@ data class Settings(
     // same cot can choose differently. HD by default: the picture the camera has is the one to show
     // unless someone says otherwise.
     val videoQuality: String = QUALITY_HD,
+    // LIVE-21: which of the phone's volumes the feed plays at. Android only: no other platform has two.
+    val feedSound: String = FEED_SOUND_ALARM,
     val alarmEnabled: Boolean = false,
     // ALRM-2: the one detection control — 1 (needs loud crying) .. 10 (quiet crying), middle default.
     val alarmSensitivity: Int = SENSITIVITY_DEFAULT,
@@ -111,6 +114,7 @@ data class Settings(
     fun toJson(): String = JSONObject()
         .put("muted", muted)
         .put("videoQuality", videoQuality)
+        .put("feedSound", feedSound)
         .put("alarmEnabled", alarmEnabled)
         .put("alarmSensitivity", alarmSensitivity)
         .put("alarmScheduleMode", alarmScheduleMode)
@@ -130,6 +134,10 @@ data class Settings(
         // LIVE-18: the two pictures the camera offers. HD is what it actually has.
         const val QUALITY_HD = "hd"
         const val QUALITY_SD = "sd"
+
+        // LIVE-21
+        const val FEED_SOUND_ALARM = "alarm"
+        const val FEED_SOUND_MEDIA = "media"
 
         const val SCHEDULE_ALWAYS = "always"
         const val SCHEDULE_WINDOW = "window"
@@ -177,6 +185,8 @@ data class Settings(
                     // file from a newer version, or a hand edit, must not end as a quality the camera
                     // does not understand and a feed that never starts.
                     videoQuality = if (v.optString("videoQuality", QUALITY_HD) == QUALITY_SD) QUALITY_SD else QUALITY_HD,
+                    // Anything unrecognised is alarm, the one that is heard on a silenced phone.
+                    feedSound = if (v.optString("feedSound") == FEED_SOUND_MEDIA) FEED_SOUND_MEDIA else FEED_SOUND_ALARM,
                     alarmEnabled = v.optBoolean("alarmEnabled", false),
                     alarmSensitivity = v.optInt("alarmSensitivity", legacySensitivity(v))
                         .coerceIn(SENSITIVITY_MIN, SENSITIVITY_MAX),
@@ -245,6 +255,7 @@ class AppStore(private val kv: KeyValueStore, private val box: SecretBox) {
         const val KEY_ALARM_VOLUME_PREV = "alarm_volume_prev_v1"
         const val KEY_ALARM_VOLUME_RAISED = "alarm_volume_raised_v1"
         const val KEY_CRY_CALIBRATION = "cry_calibration_v1" // JSON object: camera did → steps
+        const val KEY_PICTURE_FRAMES = "picture_frames_v1" // JSON object: camera did → zoom, x, y
     }
 
     /**
@@ -336,8 +347,34 @@ class AppStore(private val kv: KeyValueStore, private val box: SecretBox) {
         kv.put(KEY_CRY_CALIBRATION, all.put(did, steps).toString())
     }
 
+    /** LIVE-22: how the parent left each camera's picture. Absent or corrupt reads as all of it. */
+    fun pictureFrame(did: String): PictureFrame = try {
+        val v = kv.get(KEY_PICTURE_FRAMES)?.let { JSONObject(it).optJSONObject(did) }
+        if (v == null) {
+            PictureFrame.WHOLE
+        } else {
+            PictureFrame.of(
+                v.optDouble("zoom", Double.NaN),
+                v.optDouble("x", Double.NaN),
+                v.optDouble("y", Double.NaN),
+            )
+        }
+    } catch (_: Exception) {
+        PictureFrame.WHOLE
+    }
+
+    fun savePictureFrame(did: String, frame: PictureFrame) {
+        val all = try {
+            JSONObject(kv.get(KEY_PICTURE_FRAMES) ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val v = JSONObject().put("zoom", frame.zoom).put("x", frame.centerX).put("y", frame.centerY)
+        kv.put(KEY_PICTURE_FRAMES, all.put(did, v).toString())
+    }
+
     /** AUTH-10: signing out forgets the session AND the selected camera (not settings — and not
-     *  the learned tuning, which belongs to the camera, not the account). */
+     *  the learned tuning or the zoom, which belong to the camera, not the account). */
     fun signOut() {
         kv.remove(KEY_SESSION)
         kv.remove(KEY_DEVICE)

@@ -6,6 +6,8 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
+import com.bluzi.babymonitor.data.Settings
+import com.bluzi.babymonitor.log.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -13,13 +15,21 @@ import java.nio.ByteOrder
  * Android's [AudioOutput]: Opus → MediaCodec → AudioTrack, with an analysis tap. Mute only
  * silences the speaker (LIVE-3): decoding and the analysis callback keep running so the level
  * meter and alarm stay live.
+ *
+ * LIVE-21: [feedSound] is asked before every write rather than pushed in from the engine. Which volume
+ * the feed plays at is Android's business alone, and swapping the track on the thread that writes to it
+ * needs neither a lock nor a reconnect.
  */
 class OpusAudioPlayer(
     private val sampleRate: Int = 48000,
+    private val feedSound: () -> String = { MonitorHub.settings.value.feedSound },
     private val onPcmWindow: (pcm: ShortArray, sampleRate: Int) -> Unit,
 ) : AudioOutput {
     private var codec: MediaCodec? = null
+
+    @Volatile // the mute setter runs on another thread, and must reach the track that is playing now
     private var track: AudioTrack? = null
+    private var trackSound: String? = null
     private val info = MediaCodec.BufferInfo()
     private val analysisBuf = ShortArray(2048)
     private var analysisLen = 0
@@ -51,7 +61,10 @@ class OpusAudioPlayer(
         codec = c // publish before configure/start: release() can only free what it can see
         c.configure(format, null, null, 0)
         c.start()
+        openTrack(feedSound())
+    }
 
+    private fun openTrack(sound: String) {
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -59,10 +72,13 @@ class OpusAudioPlayer(
         )
         val t = AudioTrack(
             AudioAttributes.Builder()
-                // LIVE-20: the alarm stream, not media, so a phone turned down or silenced for
-                // everything else is still a loud monitor. The live feed shows this stream's volume
-                // (MonitorVolume); change one and the other must follow, or it reports the wrong one.
-                .setUsage(AudioAttributes.USAGE_ALARM)
+                // LIVE-20: the alarm stream unless the parent chose media (LIVE-21), so a phone
+                // turned down or silenced for everything else is still a loud monitor. The live feed
+                // shows this stream's volume (feedStream); change one and the other must follow, or
+                // it reports the wrong one.
+                .setUsage(
+                    if (sound == Settings.FEED_SOUND_MEDIA) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM,
+                )
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
             AudioFormat.Builder()
@@ -75,6 +91,7 @@ class OpusAudioPlayer(
             AudioManager.AUDIO_SESSION_ID_GENERATE,
         )
         track = t // published before play(), which can still throw on a busy audio HAL
+        trackSound = sound
         t.setVolume(if (muted) 0f else 1f)
         t.play()
     }
@@ -102,6 +119,13 @@ class OpusAudioPlayer(
             out.position(info.offset)
             out.asShortBuffer().get(samples)
             c.releaseOutputBuffer(outIdx, false)
+
+            val sound = feedSound()
+            if (sound != trackSound) { // LIVE-21: from the next sample on, without a reconnect
+                Log.i("audio", "feed sound moves from $trackSound to $sound volume")
+                closeTrack()
+                openTrack(sound)
+            }
 
             // A dead AudioTrack (audioserver restart) returns an error forever and plays nothing:
             // the parent would hear silence and read it as a quiet room. Fail loudly instead —
@@ -138,6 +162,10 @@ class OpusAudioPlayer(
             try { c.stop() } catch (_: Exception) {}
             try { c.release() } catch (_: Exception) {}
         }
+        closeTrack()
+    }
+
+    private fun closeTrack() {
         val t = track
         track = null
         if (t != null) {

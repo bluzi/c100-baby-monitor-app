@@ -14,9 +14,12 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,10 +44,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -53,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
@@ -73,6 +80,7 @@ import com.bluzi.babymonitor.monitor.STATUS_LIVE
 import com.bluzi.babymonitor.monitor.VideoSurface
 import com.bluzi.babymonitor.monitor.VolumeLevel
 import com.bluzi.babymonitor.monitor.effectiveThresholdDb
+import com.bluzi.babymonitor.monitor.feedStream
 import com.bluzi.babymonitor.monitor.readMonitorVolume
 import com.bluzi.babymonitor.xiaomi.Device
 import com.bluzi.babymonitor.xiaomi.NightVisionMode
@@ -91,7 +99,7 @@ private tailrec fun android.content.Context.findActivity(): Activity? = when (th
 private const val VOLUME_POLL_MS = 300L // quick enough that the number follows the volume keys
 
 /** LIVE-20: open whatever fixes a monitor that is too quiet — the slider, or Do Not Disturb. */
-private fun openVolumeFix(context: Context, volume: MonitorVolume) {
+private fun openVolumeFix(context: Context, volume: MonitorVolume, feedSound: String) {
     if (volume.blockedByDnd) {
         val opened = runCatching {
             context.startActivity(Intent(AndroidSettings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
@@ -102,8 +110,19 @@ private fun openVolumeFix(context: Context, volume: MonitorVolume) {
     }
     val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     runCatching {
-        audio.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+        audio.adjustStreamVolume(feedStream(feedSound), AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
     }
+}
+
+/**
+ * LIVE-22: show [frame] of the picture. Moving the view, not resizing it: the surface keeps its size, so
+ * the decoder is never disturbed and the zoom shows the detail the camera sent, not an enlarged screen.
+ */
+private fun View.show(frame: PictureFrame) {
+    scaleX = frame.zoom.toFloat()
+    scaleY = frame.zoom.toFloat()
+    translationX = (frame.shiftX * width).toFloat()
+    translationY = (frame.shiftY * height).toFloat()
 }
 
 /** LIVE-13: is the phone on a network the camera could be on (Wi-Fi, or wired via a dock)? */
@@ -173,9 +192,29 @@ fun ViewerScreen(
     // They never hide on their own — watching the room should not cost you a tap to get them back.
     var controlsVisible by remember { mutableStateOf(true) }
 
+    // LIVE-22: which part of this camera's picture fills the screen, as the parent last left it.
+    // Only the picture itself reads it as it changes; the screen reads [zoomed], or every step of a
+    // pinch would redraw all of it.
+    val pictureFrameState = remember(device.did) { mutableStateOf(store.pictureFrame(device.did)) }
+    var pictureFrame by pictureFrameState
+    val zoomed by remember(pictureFrameState) { derivedStateOf { !pictureFrameState.value.isWhole } }
+
+    fun showWholePicture() {
+        pictureFrame = PictureFrame.WHOLE
+        store.savePictureFrame(device.did, pictureFrame)
+    }
+
+    var lastTapAtMs by remember { mutableLongStateOf(0L) }
+
     /** A tap on the video (LIVE-11): show the controls if hidden, hide them if shown. */
     fun toggleControls() {
         controlsVisible = !controlsVisible
+        // LIVE-22: a double tap is noticed after the fact. Waiting to see whether a second one follows
+        // would delay every tap; this way both toggle, which leaves the controls as they were.
+        val now = SystemClock.uptimeMillis()
+        val doubleTapMs = ViewConfiguration.getDoubleTapTimeout() + ViewConfiguration.getTapTimeout()
+        if (zoomed && now - lastTapAtMs < doubleTapMs) showWholePicture()
+        lastTapAtMs = now
     }
 
     /** A tap on a control: use it, and never let it hide the row under the user's finger. */
@@ -300,27 +339,29 @@ fun ViewerScreen(
         // BG-18: float button — only on a live feed the OS will actually float (pipActivity does the
         // OS + permission check). enterPip re-checks at the tap, so a mid-session change stays safe.
         onPip = if (running && pipAvailable) { { pipActivity?.enterPip(); poke() } } else null,
+        onWholePicture = if (zoomed) { { showWholePicture(); poke() } } else null,
     )
 
     // LIVE-20: polled, because Android documents no broadcast for a volume change — and a missed one
     // here would be a feed claiming to be loud while it is not. Only while the feed is on screen.
-    var volume by remember { mutableStateOf(readMonitorVolume(context)) }
-    LaunchedEffect(lifecycleOwner) {
+    val feedSound = settings.feedSound // LIVE-21: read, changed and fixed at the volume that is playing
+    var volume by remember(feedSound) { mutableStateOf(readMonitorVolume(context, feedSound)) }
+    LaunchedEffect(lifecycleOwner, feedSound) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                volume = readMonitorVolume(context)
+                volume = readMonitorVolume(context, feedSound)
                 delay(VOLUME_POLL_MS)
             }
         }
     }
-    // LIVE-20: the volume keys change what is being heard here — the alarm stream, not media.
-    DisposableEffect(Unit) {
+    // LIVE-20: the volume keys change what is being heard here.
+    DisposableEffect(feedSound) {
         val activity = context.findActivity()
-        activity?.volumeControlStream = AudioManager.STREAM_ALARM
+        activity?.volumeControlStream = feedStream(feedSound)
         onDispose { activity?.volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE }
     }
     val volumeIndicator: @Composable (Modifier) -> Unit = { modifier ->
-        VolumeIndicator(volume, settings.muted, onClick = { openVolumeFix(context, volume) }, modifier = modifier)
+        VolumeIndicator(volume, settings.muted, onClick = { openVolumeFix(context, volume, feedSound) }, modifier = modifier)
     }
 
     val alarmBanner: (@Composable (Modifier) -> Unit)? = activeAlarm?.let { kind ->
@@ -397,6 +438,7 @@ fun ViewerScreen(
         { MonitorWarnings(warnings) }
     }
 
+    val shownFrame by rememberUpdatedState(pictureFrameState) // the surface outlives a camera switch
     val videoSurface: @Composable (Modifier) -> Unit = { modifier ->
         AndroidView(
             factory = { ctx ->
@@ -418,6 +460,7 @@ fun ViewerScreen(
                     // the swipe-to-home transition from them — the difference between reliable and flaky
                     // auto-PiP under gesture navigation.
                     addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                        v.show(shownFrame.value) // LIVE-22: the shift is in screen widths, known only now
                         val bounds = android.graphics.Rect()
                         if (v.getGlobalVisibleRect(bounds)) {
                             (ctx.findActivity() as? MainActivity)?.pipSourceRect = bounds
@@ -425,7 +468,20 @@ fun ViewerScreen(
                     }
                 }
             },
+            update = { it.show(pictureFrame) }, // LIVE-22
             modifier = modifier,
+        )
+    }
+    val pictureGestures = Modifier.pointerInput(device.did) {
+        detectPictureGestures(
+            isZoomed = { zoomed },
+            onMove = { zoomBy, atX, atY, byX, byY ->
+                pictureFrame = pictureFrame.moved(zoomBy, atX, atY, byX, byY)
+            },
+            onEnd = {
+                pictureFrame = pictureFrame.settled()
+                store.savePictureFrame(device.did, pictureFrame)
+            },
         )
     }
 
@@ -440,7 +496,7 @@ fun ViewerScreen(
         cameraName, status, settings.muted, level, thresholdDb, settings.alarmEnabled,
         // BG-18: in a PiP window there is only room for the picture — no chrome, no banner.
         actions, if (inPip) null else banner, notice,
-        controlsVisible && !inPip, videoSurface,
+        controlsVisible && !inPip, videoSurface, pictureGestures,
         // LIVE-20: with the controls hidden, a volume that is too low stays on screen by itself.
         pinnedVolume = volumeIndicator.takeIf { !controlsVisible && !inPip && volume.level != VolumeLevel.OK },
         menu = {
@@ -579,6 +635,7 @@ private fun ViewerContent(
     notice: (@Composable () -> Unit)?,
     controlsVisible: Boolean,
     videoSurface: @Composable (Modifier) -> Unit,
+    pictureGestures: Modifier,
     pinnedVolume: (@Composable (Modifier) -> Unit)?,
     menu: @Composable () -> Unit,
     onToggleControls: () -> Unit,
@@ -592,7 +649,8 @@ private fun ViewerContent(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onToggleControls, // LIVE-11: tapping the video toggles the controls
-            ),
+            )
+            .then(pictureGestures), // after clickable, so a drag is claimed before it can be a tap
     ) {
         videoSurface(Modifier.fillMaxSize())
 
